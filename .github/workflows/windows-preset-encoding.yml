@@ -1,0 +1,44 @@
+# Fork-only check, not part of the upstream PR.
+# Runs the new regression test on windows-latest before and after the fix.
+name: windows preset encoding check
+
+on:
+  push:
+    branches: [ci/fix-preset-encoding]
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - name: Show locale encoding
+        run: uv run python -c "import locale, sys; print(sys.version); print(locale.getpreferredencoding(False))"
+      - name: Before fix (upstream _presets.py, expected to fail)
+        id: before
+        continue-on-error: true
+        shell: bash
+        run: |
+          git show 69e90bb:src/ffmpeg_normalize/_presets.py > src/ffmpeg_normalize/_presets.py
+          git diff --stat
+          uv run pytest tests/test_presets.py -v -k non_ascii
+      - name: Restore fix
+        shell: bash
+        run: git checkout HEAD -- src/ffmpeg_normalize/_presets.py && git status --short
+      - name: After fix (expected to pass)
+        run: uv run pytest tests/test_presets.py -v
+      - name: Lint
+        run: |
+          uv run ruff check src tests
+          uv run ruff format --check src tests
+      - name: Require the before step to have failed
+        if: steps.before.outcome != 'failure'
+        shell: bash
+        run: |
+          echo "The test passed without the fix, so it does not reproduce the bug."
+          exit 1
